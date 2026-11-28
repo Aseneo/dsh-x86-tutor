@@ -403,6 +403,41 @@ test("architecture checks address wrap, BP segment, vector and little-endian bou
   checkNumbers({ wrapped, endian });
 });
 
+test("address inputs default to hex and explicit IVT vectors fill omitted coordinates", async () => {
+  const { call } = mount();
+  const address = async (args) => {
+    const result = await call("x86_arch_calc", { mode: "address", ...args });
+    assert.ok(result.ok, result.summaryMarkdown);
+    return result.data;
+  };
+  assert.equal((await address({ segment: "FFFF", offset: "0010" })).pa20, 0);
+  for (const [wordValue, bytes] of [
+    ["0FFFF", [0xFF, 0xFF]], ["0FFFFH", [0xFF, 0xFF]], ["0xFFFF", [0xFF, 0xFF]],
+    ["12345678", [0x78, 0x56, 0x34, 0x12]], ["00001234", [0x34, 0x12, 0, 0]],
+    ["0x00001234", [0x34, 0x12, 0, 0]], ["00001234H", [0x34, 0x12, 0, 0]],
+    ["0b1010", [10, 0]], ["1010b", [10, 0]], ["000010d", [10, 0]]
+  ]) {
+    const { littleEndian } = await address({ segment: "0", offset: "0", wordValue });
+    assert.deepEqual(littleEndian.map(({ byte }) => byte), bytes, wordValue);
+  }
+  for (const [vector, pa20] of [["60", 0x180], ["0x08", 0x20], ["0", 0]]) {
+    const data = await address({ vector });
+    assert.equal(data.segment, 0);
+    assert.equal(data.offset, pa20);
+    assert.equal(data.pa20, pa20);
+    assert.equal(data.ivt.vector, pa20 / 4);
+  }
+  assert.equal((await address({ vector: "08", segment: "1000" })).pa20, 0x10000);
+  const explicitOffset = await address({ vector: "08", offset: "40" });
+  assert.equal(explicitOffset.pa20, 0x40);
+  assert.equal(explicitOffset.ivt.ivtBase, 0x20);
+  for (const [args, label] of [[{ offset: "0" }, "segment"], [{ segment: "0" }, "offset"], [{ vector: "100" }, "vector"]]) {
+    const result = await call("x86_arch_calc", { mode: "address", ...args });
+    assert.equal(result.ok, false);
+    assert.match(result.summaryMarkdown, new RegExp(label));
+  }
+});
+
 test("ALU tracks signed overflow, borrow, carry preservation, parity and shifts", async () => {
   const { call } = mount();
   const alu = async (args) => {
@@ -437,6 +472,19 @@ test("ALU tracks signed overflow, borrow, carry preservation, parity and shifts"
   }
 });
 
+test("ALU accepts bare hex while keeping unmarked digits decimal", async () => {
+  const { call } = mount();
+  for (const [a, b, expected] of [["7F", "01", 0x80], ["10", "5", 15], ["0b", "0", 0], ["2B", "1010b", 0x35]]) {
+    const result = await call("x86_arch_calc", { mode: "alu_flags", op: "ADD", width: 8, a, b });
+    assert.ok(result.ok, result.summaryMarkdown);
+    assert.equal(result.data.result, expected);
+  }
+  const shift = await call("x86_arch_calc", { mode: "alu_flags", op: "SHL", width: 16, a: "1", count: "10" });
+  assert.ok(shift.ok, shift.summaryMarkdown);
+  assert.equal(shift.data.count, 10);
+  assert.equal(shift.data.result, 0x400);
+});
+
 test("linter tracks dialect evidence and flags common illegal 8086 operands", async () => {
   const { call } = mount();
   const lint = (code, args) => call("x86_syntax_diagnose", { code, ...args });
@@ -460,6 +508,40 @@ test("linter tracks dialect evidence and flags common illegal 8086 operands", as
   assert.equal((await lint('db "DUP (1)" ; PROC', { flavor: "masm" })).data.flavorSource, "explicit");
 });
 
+test("mixed assembly follows an explicit target and the NASM rewrite is idempotent", async () => {
+  const { call } = mount();
+  const lint = (code, targetFlavor) => call("x86_syntax_diagnose", { code, flavor: "auto", targetFlavor });
+  const code = [
+    "bits 16", ".MODEL SMALL", "value db 1", "MOV AX,[BP]", "MOV DS, 1000H",
+    "MOV [BX], [SI]", "PUSH AL", "MOV BX, OFFSET value", "OUT 206H, AL"
+  ].join("\n");
+  const first = await lint(code, "nasm");
+  assert.ok(first.ok, first.summaryMarkdown);
+  const { flavor, flavorSource, diagnostics, suggestedCode } = first.data;
+  assert.equal(flavor, "nasm");
+  assert.equal(flavorSource, "mixed");
+  assert.deepEqual(diagnostics.map(({ line, ruleId }) => [line, ruleId]), [
+    [2, "MASM_DIRECTIVE"], [4, "BP_DEFAULT_SS"], [5, "SEGMENT_IMMEDIATE"], [6, "MEMORY_TO_MEMORY"],
+    [7, "OPERAND_WIDTH"], [8, "NASM_OFFSET"], [9, "PORT_REQUIRES_DX"]
+  ]);
+  assert.equal(diagnostics[0].severity, "error");
+  assert.match(diagnostics.at(-1).message, /8 位（00H–FFH）.*截断高字节/);
+  assert.match(suggestedCode, /^; \[removed MASM directive\] \.MODEL SMALL$/m);
+  assert.match(suggestedCode, /^MOV BX, value$/m);
+  const second = await lint(suggestedCode, "nasm");
+  assert.ok(second.ok, second.summaryMarkdown);
+  assert.equal(second.data.flavor, "nasm");
+  assert.equal(second.data.suggestedCode ?? suggestedCode, suggestedCode);
+  for (const target of ["masm", "keep"]) {
+    const { data } = await lint(code, target);
+    assert.equal(data.flavor, "masm");
+    assert.ok(data.diagnostics.some(({ line, ruleId }) => line === 1 && ruleId === "NASM_DIRECTIVE"));
+  }
+  const model = (await lint("  .MODEL SMALL ; layout", "nasm")).data;
+  assert.equal(model.suggestedCode, "  ; [removed MASM directive] .MODEL SMALL ; layout");
+  assert.deepEqual(model.diagnostics.map(({ severity, ruleId }) => [severity, ruleId]), [["error", "MASM_DIRECTIVE"]]);
+});
+
 test("8255A mode and BSR encode/decode with mapped ports", async () => {
   const { call } = mount();
   const run = (args) => call("x86_chip_wizard", { chip: "8255A", ...args });
@@ -474,6 +556,31 @@ test("8255A mode and BSR encode/decode with mapped ports", async () => {
   assert.equal(bsr.words[0].value, 1);
   checkNumbers(bsr);
   assert.equal((await run({ action: "encode", basePort: "0FFFFH" })).ok, false);
+});
+
+test("chip wizard validates action inputs and treats bare port and byte strings as hex", async () => {
+  const { call } = mount();
+  const run = (args) => call("x86_chip_wizard", args);
+  const encode = await run({ chip: "8253", action: "encode", controlWord: "0x34" });
+  assert.equal(encode.ok, false);
+  assert.match(encode.summaryMarkdown, /使用 options.*action 设为 decode/);
+  const missing = await run({ chip: "8253", action: "decode" });
+  assert.equal(missing.ok, false);
+  assert.match(missing.summaryMarkdown, /decode.*必须提供 controlWord/);
+  const ppi = await run({ chip: "8255A", action: "decode", basePort: "0200", portStep: 2, controlWord: "80" });
+  assert.ok(ppi.ok, ppi.summaryMarkdown);
+  assert.equal(ppi.data.ports.portA, 0x0200);
+  assert.equal(ppi.data.ports.control, 0x0206);
+  assert.equal(ppi.data.words[0].value, 0x80);
+  assert.equal(ppi.data.fields.modeType, "mode_set");
+  const timer = await run({ chip: "8253", action: "decode", controlWord: "34" });
+  assert.ok(timer.ok, timer.summaryMarkdown);
+  assert.equal(timer.data.words[0].value, 0x34);
+  assert.equal(timer.data.fields.mode, 2);
+  const usart = await run({ chip: "8251A", action: "encode",
+    options: { modeWord: { baudFactor: "sync", singleSync: true, syncChars: ["16"] } } });
+  assert.ok(usart.ok, usart.summaryMarkdown);
+  assert.equal(usart.data.words.find(({ name }) => name === "SYN1").value, 0x16);
 });
 
 test("PIT derives 55 ms single and cascaded counts, maximum encoding and 8254 read-back", async () => {
@@ -512,6 +619,31 @@ test("8259A handles ICWs, OCWs, cascade and IRQ0 ISR", async () => {
   assert.equal((await run({ baseVector: "61H" })).ok, false);
   assert.equal((await run({ includeIsrTemplate: true, imrMask: "0FFH" })).ok, false);
   checkNumbers({ master, cascade, ocw3 });
+});
+
+test("8259A automatic decoding also explains the data port", async () => {
+  const { call } = mount();
+  const decode = async (controlWord, options) => {
+    const result = await call("x86_chip_wizard", { chip: "8259A", action: "decode", controlWord, options });
+    assert.ok(result.ok, result.summaryMarkdown);
+    return result;
+  };
+  const mask = await decode("FE");
+  assert.equal(mask.data.words[0].name, "ICW1");
+  assert.equal(mask.data.words[0].port, mask.data.ports.command);
+  assert.equal(mask.data.fields, mask.data.words[0].fields);
+  assert.deepEqual(mask.data.dataPortInterpretations.OCW1, { imrMask: 0xFE, enabledIR: [0] });
+  assert.deepEqual(mask.data.dataPortInterpretations.ICW2, { baseVector: 0xF8 });
+  assert.match(mask.summaryMarkdown, /A0=1 数据口.*OCW1.*IR0.*ICW4.*aeoi.*buffered.*ICW2.*baseVector.*options\.commandType/);
+  const mode = await decode("01");
+  assert.equal(mode.data.words[0].name, "OCW2");
+  assert.equal(mode.data.dataPortInterpretations.ICW4.uPM, "8086");
+  const legacy = await decode("FE", { uPM: "8080" });
+  assert.deepEqual(legacy.data.dataPortInterpretations.ICW2, { uPM: "8080", addressHighByte: 0xFE });
+  const explicit = await decode("FE", { commandType: "ocw1" });
+  assert.equal(explicit.data.words[0].port, explicit.data.ports.data);
+  assert.deepEqual(explicit.data.fields, { imrMask: 0xFE, enabledIR: [0] });
+  assert.equal(explicit.data.dataPortInterpretations, undefined);
 });
 
 test("8251A sequences reset, asynchronous framing and synchronous characters", async () => {
