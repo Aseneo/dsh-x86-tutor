@@ -67,7 +67,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/Aseneo/dsh-x86-tutor",
-            "commit": "8aa1b8991153fc77ad797bc06effbf447385911d"
+            "commit": "e6f94184f03f1306ce1bee36dea5fc61ab26f7f6""
           },
           "engines": {
             "dsh": ">=0.2.0"
