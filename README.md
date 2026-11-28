@@ -1,111 +1,105 @@
 # dsh-x86-tutor
+**简体中文** | [English](./README.en.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22-green.svg)](https://nodejs.org/)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.2.0-indigo.svg)](https://github.com/deepseek-ai)
+面向 8086/x86 体系结构、MASM/NASM 汇编诊断、机器码验证和经典外设芯片的 DeepSeek Harness（DSH）插件，内置微机原理与接口技术导学技能。
 
-A **DeepSeek Harness (DSH)** plugin and bundled teaching skill for **8086/x86 architecture, MASM/NASM assembly diagnostics, cross-platform byte verification, and classic peripheral chips (`8255A`, `8253/8254`, `8259A`, `8251A`)**.
+助教将确定性工具与分步教学结合。工具负责计算实模式地址和 ALU 标志位、诊断汇编语法、核对机器码，以及编解码外设控制字。导学技能逐步解释工具结果，也可以据此出题并批改。
 
-## Why Deterministic Tools + Distilled Domain Skill?
-
-Even strong reasoning or fast LLMs suffer from three systematic failure modes on hardware & assembly coursework:
-1. **Bit-level arithmetic drift**: miscomputing 20-bit real-mode wraparound, `OF`/`CF` distinctions, or 8-bit peripheral control words under fast/lightweight models.
-2. **Modern 64-bit bias**: leaking 32/64-bit addressing modes or mixing MASM (`OFFSET`, `BYTE PTR`) with NASM (`[var]`, `byte`) directives.
-3. **Lack of compiler ground truth**: predicting assembly text without machine-code byte verification or real assembler diagnostics.
-
-`dsh-x86-tutor` pairs **4 deterministic Cordis tools** (symbolic ground truth) with a **distilled, progressive-disclosure `SKILL.md` knowledge base** (pedagogical SOP & architecture concepts).
-
-## Architecture
+## 架构
 
 ```mermaid
 flowchart LR
-    User["Student / Developer Prompt"] --> DSH["DeepSeek Harness (Cordis Kernel)"]
-    DSH --> Skill["ctx.skills: x86-micro-tutor"]
-    Skill --> Refs["references/01..04 (Distilled Markdown)"]
-    DSH --> Tools["ctx.tools: 4 Deterministic Tools"]
-    Tools --> T1["x86_arch_calc\n(PA / A20 / IVT / ALU Flags)"]
-    Tools --> T2["x86_syntax_diagnose\n(8086 Linter & MASM/NASM)"]
-    Tools --> T3["x86_asm_verify\n(Cross-Platform NASM & objdump)"]
-    Tools --> T4["x86_chip_wizard\n(8255A / 8253 / 8259A / 8251A)"]
+    User["学生"] --> Host["DeepSeek Harness / Cordis"]
+    UI["WebUI / Desktop 设置"] <--> Config["宿主设置 · x86-tutor"]
+    Config --> Host
+    Host --> Skill["x86-micro-tutor 导学技能"]
+    Host --> Arch["x86_arch_calc"]
+    Host --> Syntax["x86_syntax_diagnose"]
+    Host --> Verify["x86_asm_verify"]
+    Host --> Chip["x86_chip_wizard"]
+    Verify --> Backend["本机或 WSL 工具链"]
 ```
 
-## Installation
+## 安装
 
-### DSH version requirement
+**DSH >= 0.2.0** 提供 Cordis 工具和技能注册、宿主配置 Schema 及浏览器设置接口。**Node.js >= 22** 是插件 ES 模块和内置测试运行器的运行基线。配置 Schema 复用宿主的 Schemastery，因此源码可通过链接放在宿主包或 Desktop 的 `app.asar` 外部。独立运行 Node 时，如找不到 Schema 包，插件使用运行时默认配置。
 
-Use **DSH >= 0.2.0** and **Node.js >= 22**. DSH Settings discovers the loader entry `x86-tutor` through its exported `Config` schema. All eight fields are volatile, so edits take effect on the next tool call or skill load. This version also provides `ctx.tools.register` with strict JSON Schema and `ctx.skills.registerProvider` for the bundled skill. The host resolves `@deepseek-ai/schemastery` when installing the plugin. Standalone Node tests can use runtime defaults without an install.
+### 从 GitHub 安装
 
-### From GitHub (Recommended)
-
-```bash
+```sh
 dsh plugin --profile web add github:Aseneo/dsh-x86-tutor
+dsh web
 ```
 
-### Local package in an isolated profile
+### 链接本地源码
 
-Pack the checkout from another directory, then install the tarball into a DSH profile. DSH installs the schema dependency with the package, and the source checkout needs no dependency install.
+如需使用独立配置，执行以下命令，将示例路径替换为源码目录的绝对路径。在 Windows 上可使用形如 `"link:C:/work/dsh-x86-tutor"` 的路径。
 
-```bash
-npm pack /path/to/dsh-x86-tutor
+```sh
 dsh --profile x86-lab --from-default-profile web --dump-config
-dsh plugin --profile x86-lab add ./dsh-x86-tutor-0.1.0.tgz
+dsh plugin --profile x86-lab add "link:/absolute/path/to/dsh-x86-tutor"
 dsh x86-lab
 ```
 
-### Marketplace Feed (`market-index.json`)
+### 插件市场
 
-This repository ships a DSH Plugin Market Format 1 index at [`market-index.json`](./market-index.json):
+仓库也提供 [DSH 插件市场 Format 1 索引](./market-index.json)。
 
-```text
-https://raw.githubusercontent.com/Aseneo/dsh-x86-tutor/main/market-index.json
-```
+## WebUI / Desktop 设置面板
 
-## Tools & Skill Reference
+宿主加载插件后，在 WebUI 0.2.0 或 Desktop 0.2.2 打开 **设置 → x86 微机助教**。顶部状态栏显示工具优先、汇编方言、汇编验证、图示和测验的当前值。开关和预设会立即保存。自定义验证超时时，输入数值后点击 **保存** 或离开输入框，设置面板会把数值限制在 2000–60000 毫秒。
 
-| Component | Type | Capabilities |
-| :--- | :--- | :--- |
-| `x86_arch_calc` | Tool | Real-mode `segment:offset` 20-bit PA, 1 MiB (`A20`) wraparound check, little-endian memory layout, IVT (`4*n`) lookup, and 8/16-bit ALU flag simulation (`CF, OF, ZF, SF, AF, PF`) with DOS `DEBUG` mnemonics & branch evaluation. |
-| `x86_syntax_diagnose` | Tool | Static 8086 lint rules (segment immediate, mem-to-mem, illegal base/index combinations, operand width mismatch, `CS` writes, `>FFH` port without `DX`) plus MASM ↔ NASM dialect diagnostics. |
-| `x86_asm_verify` | Tool | Real assembly & disassembly via NASM + `objdump`/`ndisasm`/`ld` for `bits16` and `elf32` targets. |
-| `x86_chip_wizard` | Tool | Bidirectional control-word encoder/decoder and 8086 `OUT` initialization code generator for `8255A`, `8253/8254` (including multi-channel cascade divisor factorization), `8259A` (`ICW1..4` / `OCW1..3` + ISR template), and `8251A`. |
-| `x86-micro-tutor` | Skill | Tool-First tutoring workflow, Mermaid block/timing diagram guidance, and 4 reference guides under `skills/x86-micro-tutor/references/`. |
+点击 **恢复默认设置** 可清除全部八项用户覆盖值，使设置继承宿主默认值。底部状态栏显示保存结果或只读状态。保存成功后，设置在下一次工具调用或技能加载时生效。
 
-## Multi-UI adaptation
+## 工具与技能
 
-| Client | Recommended `diagramStyle` | Presentation |
-|---|---|---|
-| WebUI | `auto` or `mermaid` | Mermaid diagrams and Markdown tool results |
-| Desktop | `auto` or `mermaid` | Mermaid diagrams and Markdown tool results |
-| `dsh-tui` | `ascii` | Plain ASCII connections and waveforms |
-| `headless` | `ascii` or `off` | ASCII for terminal output, Markdown tables with `off` |
+| 名称 | 类型 | 功能 |
+| --- | --- | --- |
+| `x86_arch_calc` | 工具 | 计算实模式地址与 A20 回绕、IVT 偏移、小端字节布局，以及 8/16 位 ALU 标志位和跳转条件。 |
+| `x86_syntax_diagnose` | 工具 | 识别 MASM/NASM 方言，诊断寻址、操作数宽度、段寄存器及端口相关的常见 8086 错误。 |
+| `x86_asm_verify` | 工具 | 汇编并反汇编 16 位平坦二进制或 ELF32 目标文件。支持相应工具链时也可链接 ELF32 程序。 |
+| `x86_chip_wizard` | 工具 | 双向编解码 8255A、8253/8254、8259A 和 8251A 控制字，生成初始化代码，并覆盖 PIT 级联和 8259A 中断模板。 |
+| `x86-micro-tutor` | 技能 | 指导工具优先的讲解与测验，按客户端选择图示，并提供 `skills/x86-micro-tutor/references/` 下的四篇参考。 |
 
-`auto` uses Mermaid by default and ASCII when the request identifies a text terminal or TUI.
+## 多端适配
 
-## Configuration reference
+| 客户端 | 建议 `diagramStyle` | 输出 |
+| --- | --- | --- |
+| WebUI | `auto` 或 `mermaid` | Mermaid 图示及 Markdown 工具结果 |
+| Desktop | `auto` 或 `mermaid` | Mermaid 图示及 Markdown 工具结果 |
+| `dsh-tui` | `ascii` | 纯文本连线图和波形 |
+| `headless` | `ascii` 或 `off` | 纯文本图示或 Markdown 表格 |
 
-| Setting | Importance | Default | Effect |
-|---|---|---|---|
-| `strictToolFirst` | 高 (high) | `true` | Instructs the model to call tools before answering supported address, flag, syntax and control-word questions. |
-| `defaultFlavor` | 高 (high) | `"auto"` | Picks the fallback dialect for ambiguous code and guides new examples. Accepts `auto`, `masm`, `nasm`. |
-| `enableAsmSandbox` | 高 (high) | `true` | Enables external assembly, linking and disassembly for verification. |
-| `preferredToolchain` | 中 (medium) | `"auto"` | Selects `native`, Windows `wsl`, or `auto` (native first). |
-| `sandboxTimeoutMs` | 中 (medium) | `15000` | Overall verification time budget, clamped to 2000–60000 ms. |
-| `defaultPortStep` | 中 (medium) | `1` | Default chip register address stride of 1, 2 or 4. |
-| `socraticQuizMode` | 中 (medium) | `false` | Silently calculates answers, asks one sub-question at a time, and grades bitwise. |
-| `diagramStyle` | 中 (medium) | `"auto"` | Selects `auto`, `mermaid`, `ascii` or `off` (tables). |
+`auto` 通常输出 Mermaid。请求注明使用纯文本终端或 TUI 时，技能会改用 ASCII。
 
-## Cross-platform assembly verification
+## 配置与重要度
 
-- Linux and macOS use native tools on `PATH`. Windows in `auto` mode uses native NASM when present and otherwise checks WSL. The tool returns platform-specific installation instructions when NASM is unavailable.
-- Flat 16-bit output uses GNU `objdump` or NASM's `ndisasm`. ELF32 uses GNU `objdump` or `llvm-objdump`. Linux and WSL can optionally link an ELF32 program with an exported `_start`; native macOS and Windows return object-file disassembly when the appropriate decoder is available.
-- Verification accepts self-contained source, bounds captured output and uses a temporary work directory and a timeout. `compiled` reports assembler success, `linked` reports linker success, and `disassemblyErrors` reports decoder issues. **Generated binaries are never executed.**
+| 设置 | 重要度 | 默认值 | 作用 |
+| --- | --- | --- | --- |
+| `strictToolFirst` | 高 | `true` | 回答寻址、标志位、语法和外设控制字问题前先调用工具。 |
+| `defaultFlavor` | 高 | `auto` | 支持 `auto`、`masm` 和 `nasm`，用于判断方言不明确的语法并指导新示例。 |
+| `enableAsmSandbox` | 高 | `true` | 允许调用外部汇编、链接和反汇编工具核对机器码。 |
+| `preferredToolchain` | 中 | `auto` | 选择本机工具链、Windows WSL，或自动优先尝试本机工具。 |
+| `sandboxTimeoutMs` | 中 | `15000` | 限制单次验证用时，范围为 2000–60000 毫秒。 |
+| `defaultPortStep` | 中 | `1` | 按硬件译码设置芯片寄存器的端口地址步进，可选 1、2 或 4。 |
+| `socraticQuizMode` | 中 | `false` | 提前用工具计算标准答案，等学生作答后再讲评。 |
+| `diagramStyle` | 中 | `auto` | 选择 `auto`、`mermaid`、`ascii` 或 `off`。选择 `off` 时使用表格。 |
 
-## Development & Testing
+## 跨平台汇编验证与安全边界
 
-```bash
+- Linux 和 macOS 从 `PATH` 查找本机 NASM 与反汇编工具。Windows 上的 `auto` 优先使用本机 NASM，找不到时尝试 WSL。`native` 指定本机，`wsl` 指定 Windows 上的 WSL。缺少 NASM 时，工具返回安装提示。
+- 16 位平坦二进制通过 GNU `objdump` 或 NASM 自带的 `ndisasm` 反汇编。ELF32 使用 GNU `objdump` 或 `llvm-objdump`。Linux 和 WSL 可选择链接导出 `_start` 的 ELF32 程序。macOS 和 Windows 的本机工具链可用合适的反汇编器检查 ELF32 目标文件。
+- 验证只接受自包含源码，拒绝引用外部文件的指令，禁用 NASM 预处理，并在临时目录中运行工具，限制运行时间和输出大小。**生成的二进制文件不会被执行。** 验证结果分别报告汇编、链接和反汇编的结果。
+
+## 测试
+
+在源码目录中运行以下命令。单元测试覆盖工具、运行时配置和设置面板交互。集成用例在可用时调用 NASM。打包预检列出发行文件。
+
+```sh
 node --test test/*.test.js
+npm pack --dry-run
 ```
 
-## License
+## 许可证
 
 [MIT](./LICENSE) © 2026 Aseneo

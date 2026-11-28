@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": false,
   "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
   "description": "DeepSeek Harness plugin & bundled skill for x86/8086 architecture, MASM/NASM assembly diagnostics, cross-platform toolchain verification, and peripheral interface chip (8255A/8253/8259A/8251A) programming.",
   "author": "Aseneo",
   "license": "MIT",
@@ -16,22 +18,38 @@
   },
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "cordis.patch.yml",
     "icon.svg",
     "lib/**/*.js",
     "skills/**/*.md",
     "locale/*.json",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
   "dsh": {
+    "engines": {
+      "dsh": ">=0.2.0"
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   },
   "scripts": {
@@ -56,7 +74,13 @@
     "8259a",
     "8251a"
   ],
-  "dependencies": {
+  "dependencies": {},
+  "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
   }
 }

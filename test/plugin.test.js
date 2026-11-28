@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { apply, Config, inject, name } from "../index.js";
 import { DEFAULT_CONFIG, resolveRuntimeConfig } from "../lib/config.js";
 
@@ -71,7 +72,7 @@ test("runtime config unwraps volatile getters, validates types, clamps timeout a
 });
 
 test("Schemastery validates all eight volatile fields when the package resolves", (t) => {
-  if (!Config) return t.skip("standalone checkout has no Schemastery dependency installed");
+  if (!Config) return t.skip("standalone checkout has no host Schemastery");
   assert.deepEqual(resolveRuntimeConfig(Config({})), DEFAULT_CONFIG);
   assert.deepEqual(Object.keys(Config.dict), Object.keys(DEFAULT_CONFIG));
   for (const field of Object.values(Config.dict)) {
@@ -81,6 +82,269 @@ test("Schemastery validates all eight volatile fields when the package resolves"
   assert.equal(resolveRuntimeConfig(Config({ defaultFlavor: "nasm", defaultPortStep: 4 })).defaultPortStep, 4);
   assert.throws(() => Config({ defaultFlavor: "gas" }));
   assert.throws(() => Config({ defaultPortStep: 3 }));
+});
+
+async function mountClient(options = {}) {
+  const source = await readFile(new URL("../client.js", import.meta.url), "utf8");
+  const hooks = [];
+  const calls = [];
+  let cursor = 0;
+  let changed = 0;
+  let listener;
+  let serve;
+  let registration;
+  let dictionaries;
+  let client;
+  let write = async () => true;
+  let state = { status: "ready", writable: true, value: { ...DEFAULT_CONFIG }, ...options.snapshot };
+
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) {
+      if (!listener) subscribe(() => { changed++; });
+      assert.equal(getServerSnapshot(), getSnapshot());
+      return getSnapshot();
+    },
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in hooks)) hooks[index] = initial;
+      return [hooks[index], (value) => { hooks[index] = value; }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      return hooks[index] ??= { current: initial };
+    },
+    useEffect() {}
+  };
+  const window = { __ModuleLoader__: { load({ id, factory }) {
+    assert.equal(id, "dsh-x86-tutor");
+    client = factory((id) => {
+      assert.equal(id, "react");
+      return React;
+    });
+  } } };
+  runInNewContext(source, { window }, { filename: "client.js" });
+
+  function update(changes) {
+    state = { ...state, ...changes };
+    listener?.();
+  }
+
+  const form = {
+    getSnapshot: () => state,
+    subscribe(callback) {
+      listener = callback;
+      return () => { listener = undefined; };
+    },
+    async set(key, value) {
+      calls.push(["set", key, value]);
+      const accepted = await write();
+      if (accepted) update({ value: { ...state.value, [key]: value } });
+      return accepted;
+    }
+  };
+  if (options.mutate !== false) {
+    form.mutate = async (ops) => {
+      calls.push(["mutate", JSON.parse(JSON.stringify(ops))]);
+      const accepted = await write();
+      if (accepted) update({ value: { ...DEFAULT_CONFIG, ...state.base } });
+      return accepted;
+    };
+  }
+  assert.deepEqual([...client.inject], ["slots", "locale", "configForms"]);
+  const ns = "settings.x86Tutor";
+  client.apply({
+    effect: (start) => start(),
+    locale: {
+      register(namespace, bundle) {
+        assert.equal(namespace, ns);
+        dictionaries = bundle;
+        return () => {};
+      },
+      bind(namespace) {
+        assert.equal(namespace, ns);
+        return (key) => {
+          assert.ok(Object.hasOwn(dictionaries.en, key), key);
+          return dictionaries.en[key];
+        };
+      }
+    },
+    slots: {
+      inject(name, register) {
+        assert.equal(name, "settings.section");
+        return register();
+      },
+      register(options, component) {
+        registration = { options, component };
+        return () => { registration = undefined; };
+      }
+    },
+    configForms: {
+      get(id) {
+        assert.equal(id, "x86-tutor");
+        return form;
+      },
+      whileServed(ids, register) {
+        assert.deepEqual([...ids], ["x86-tutor"]);
+        serve = () => register(new Set(ids));
+        return () => {};
+      }
+    }
+  });
+
+  function render() {
+    const { options, component } = registration;
+    const t = (key) => {
+      assert.ok(Object.hasOwn(dictionaries.en, key), key);
+      return dictionaries.en[key];
+    };
+    cursor = 0;
+    return component({ ...options.inject(), t });
+  }
+  return {
+    calls, dictionaries, form, render, serve, update,
+    get registration() { return registration; },
+    get changes() { return changed; },
+    setWrite(callback) { write = callback; }
+  };
+}
+
+function* elements(tree) {
+  if (!tree || typeof tree !== "object") return;
+  yield tree;
+  for (const child of tree.children) yield* elements(child);
+}
+
+function findElement(tree, predicate) {
+  const element = [...elements(tree)].find(predicate);
+  assert.ok(element, "expected settings element");
+  return element;
+}
+
+function findButton(tree, label) {
+  return findElement(tree, (element) => element.type === "button" && element.children[0] === label);
+}
+
+test("client locale keys match and the settings section tracks the served entry", async () => {
+  const client = await mountClient();
+  const { zh, en } = client.dictionaries;
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+  assert.ok(Object.values(zh).every(Boolean));
+  assert.ok(Object.values(en).every(Boolean));
+  assert.equal(zh.navTitle, "x86 微机助教");
+  assert.equal(en.navTitle, "x86 Tutor");
+  assert.equal(client.registration, undefined);
+  const dispose = client.serve();
+  const { options } = client.registration;
+  assert.equal(options.id, "x86-tutor");
+  assert.equal(options.name, "settings.section");
+  assert.equal(options.order, 42);
+  assert.equal(options.locale, "settings.x86Tutor");
+  assert.equal(options.label(), "x86 Tutor");
+  assert.equal(options.inject().form, client.form);
+  dispose();
+  assert.equal(client.registration, undefined);
+});
+
+test("client renders and writes all eight settings and clears overrides in one mutation", async () => {
+  const client = await mountClient();
+  client.serve();
+  let tree = client.render();
+  assert.equal([...elements(tree)].filter((element) => element.type === "section").length, 3);
+  const { en } = client.dictionaries;
+  const pillCount = (label) => [...elements(tree)].filter((element) => element.children[0] === label).length;
+  assert.equal(pillCount(en.high), 3);
+  assert.equal(pillCount(en.medium), 5);
+  for (const key of Object.keys(DEFAULT_CONFIG)) {
+    const field = findElement(tree, (element) => element.props?.id === `x86-tutor-${key}`);
+    assert.equal(field.children[0], en[key]);
+    findElement(tree, (element) => element.children[0] === en[`${key}Hint`]);
+  }
+  const changes = {
+    strictToolFirst: false, defaultFlavor: "nasm", enableAsmSandbox: false, preferredToolchain: "wsl",
+    sandboxTimeoutMs: 30000, defaultPortStep: 4, socraticQuizMode: true, diagramStyle: "ascii"
+  };
+  for (const [key, value] of Object.entries(changes)) {
+    if (typeof value === "boolean") {
+      const control = findElement(tree, (element) =>
+        element.props?.role === "switch" && element.props["aria-label"] === en[key]);
+      assert.equal(control.props["aria-checked"], !value);
+      await control.props.onClick();
+    } else {
+      const group = findElement(tree, (element) =>
+        element.props?.role === "group" && element.props["aria-labelledby"] === `x86-tutor-${key}`);
+      await findButton(group, en[value] ?? String(value)).props.onClick();
+    }
+    assert.deepEqual(client.calls.at(-1), ["set", key, value]);
+    tree = client.render();
+  }
+  const summary = findElement(tree, (element) => element.type === "dl");
+  assert.deepEqual(summary.children.map((row) => row.children[1].children[0]),
+    [en.off, en.nasm, en.off, en.ascii, en.on]);
+  assert.equal(client.changes, 8);
+  await findButton(tree, en.reset).props.onClick();
+  assert.deepEqual(client.calls.at(-1), ["mutate",
+    Object.keys(DEFAULT_CONFIG).map((key) => ({ op: "unset", path: [key] }))]);
+  assert.deepEqual(client.form.getSnapshot().value, DEFAULT_CONFIG);
+});
+
+test("client clamps timeout edits and reports loading, unavailable, pending and write failures", async () => {
+  const client = await mountClient({ snapshot: { status: "loading", writable: false } });
+  client.serve();
+  const { en } = client.dictionaries;
+  const status = (tree) => findElement(tree, (element) => element.props?.role === "status").children[0];
+  const input = (tree) => findElement(tree, (element) => element.type === "input");
+  assert.equal(status(client.render()), en.loading);
+  client.update({ status: "unavailable" });
+  assert.equal(status(client.render()), en.unavailable);
+  client.update({ status: "ready" });
+  let tree = client.render();
+  assert.equal(status(tree), en.readonly);
+  assert.ok([...elements(tree)].filter(({ type }) => type === "input" || type === "button")
+    .every(({ props }) => props.disabled));
+  await findButton(tree, en.reset).props.onClick();
+  assert.equal(client.calls.length, 0);
+
+  client.update({ writable: true });
+  const edit = (value) => input(client.render()).props.onChange({ target: { value } });
+  edit("");
+  await input(client.render()).props.onBlur({});
+  assert.equal(status(client.render()), en.invalidTimeout);
+  assert.equal(client.calls.length, 0);
+
+  edit("1000");
+  let accept;
+  client.setWrite(() => new Promise((resolve) => { accept = resolve; }));
+  const save = findButton(client.render(), en.save).props.onClick();
+  tree = client.render();
+  assert.equal(status(tree), en.saving);
+  assert.ok(input(tree).props.disabled);
+  await findButton(tree, en.reset).props.onClick();
+  assert.deepEqual(client.calls, [["set", "sandboxTimeoutMs", 2000]]);
+  accept(true);
+  await save;
+  assert.equal(status(client.render()), en.saved);
+  assert.equal(input(client.render()).props.value, "2000");
+
+  edit("67000");
+  client.setWrite(async () => false);
+  await input(client.render()).props.onBlur({});
+  assert.equal(status(client.render()), en.error);
+  assert.equal(input(client.render()).props.value, "67000");
+  client.setWrite(async () => true);
+  await input(client.render()).props.onBlur({});
+  assert.deepEqual(client.calls.at(-1), ["set", "sandboxTimeoutMs", 60000]);
+  assert.equal(input(client.render()).props.value, "60000");
+});
+
+test("client resets through set when mutate is unavailable", async () => {
+  const base = { strictToolFirst: false, sandboxTimeoutMs: 8000 };
+  const client = await mountClient({ mutate: false, snapshot: { base } });
+  client.serve();
+  await findButton(client.render(), client.dictionaries.en.reset).props.onClick();
+  const expected = { ...DEFAULT_CONFIG, ...base };
+  assert.deepEqual(client.calls, Object.entries(expected).map(([key, value]) => ["set", key, value]));
+  assert.deepEqual(client.form.getSnapshot().value, expected);
 });
 
 test("apply reads current fiber config on every tool call and skill load", async () => {
@@ -322,6 +586,19 @@ for (const backend of backends) {
 
 test("distribution tree contains only plugin source and no forbidden identifiers or artifacts", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
+  const rootEntries = await readdir(root);
+  for (const file of ["client.js", "README.md", "README.en.md", "test"]) {
+    assert.ok(rootEntries.includes(file), file);
+  }
+  const readmes = [
+    ["README.md", "**简体中文** | [English](./README.en.md)", "设置 → x86 微机助教"],
+    ["README.en.md", "[简体中文](./README.md) | **English**", "Settings → x86 Tutor"]
+  ];
+  for (const [file, languageLinks, settingsPath] of readmes) {
+    const content = await readFile(join(root, file), "utf8");
+    assert.equal(content.split(/\r?\n/)[1], languageLinks);
+    assert.ok(content.includes(settingsPath), file);
+  }
   const forbidden = [
     ["264", "45"].join(""), ["DO", "CS"].join(""), ["期中", "大作业"].join(""),
     ["Huang", "zb"].join(""), ["黄", "祖斌"].join(""), ["课程", "报告"].join(""),
@@ -333,7 +610,7 @@ test("distribution tree contains only plugin source and no forbidden identifiers
       if (dir === root && entry.name === ".git") continue;
       const path = join(dir, entry.name);
       assert.ok(!forbidden.some((token) => entry.name.toLowerCase().includes(token)), entry.name);
-      assert.doesNotMatch(entry.name, /^(?:node_modules|coverage|__pycache__|scripts)$|\.(?:log|tmp|bak|pptx?|pdf|docx?|xlsx?)$/i);
+      assert.doesNotMatch(entry.name, /^(?:node_modules|coverage|__pycache__|scripts)$|\.(?:log|tgz|tmp|bak|pptx?|pdf|docx?|xlsx?)$/i);
       if (entry.isDirectory()) {
         await walk(path);
       } else {
