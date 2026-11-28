@@ -61,7 +61,17 @@ flowchart LR
 
 ## Installation
 
-> **Requirements**: `DeepSeek Harness >= 0.2.0` and `Node.js >= 22`. Ships zero third-party runtime dependencies—no `npm install` needed.
+### Prerequisites & Cross-Platform Support
+
+`dsh-x86-tutor` runs natively across **Linux, macOS, and Windows** (it is not Windows-only). Prerequisites are split into two tiers:
+
+- **Base Runtime (Required)**: `DeepSeek Harness >= 0.2.0` and `Node.js >= 22`. Ships zero third-party npm runtime dependencies—no `npm install` needed. With just the base runtime, `x86_arch_calc`, `x86_syntax_diagnose`, `x86_chip_wizard`, the built-in skill, and the bilingual settings UI all work out of the box.
+- **Native Assembler Toolchain (Optional, required by `x86_asm_verify`)**: Required only if you want real `NASM` machine-code bytes and disassembly (all other tools and static linting keep working without it):
+  - **Linux (Debian / Ubuntu)**: `sudo apt install nasm binutils` (supports `bits16` and `elf32` assembly, `ld -m elf_i386` linking, and `objdump` disassembly).
+  - **macOS**: `brew install nasm` (includes `ndisasm` for 16-bit real-mode disassembly; optionally install LLVM and add `llvm-objdump` to `PATH` for `elf32` object disassembly).
+  - **Windows (Native or WSL, auto-detected via `preferredToolchain = "auto"`)**:
+    - Native: `winget install NASM.NASM` (with `ndisasm` or `objdump` / `llvm-objdump` in `PATH`);
+    - Automatic WSL fallback: if native `nasm` is absent on `PATH`, the plugin automatically falls back to WSL (e.g., Ubuntu with `sudo apt install nasm binutils`).
 
 ### Install from GitHub (Recommended)
 

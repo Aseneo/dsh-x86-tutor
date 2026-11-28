@@ -63,7 +63,17 @@ flowchart LR
 
 ## 快速安装
 
-> **环境要求**：`DeepSeek Harness >= 0.2.0`、`Node.js >= 22`。插件零第三方运行时依赖，无需额外执行 `npm install`。
+### 前置环境与跨平台支持
+
+本插件**支持 Linux、macOS、Windows 全平台运行**（并非仅限 Windows），前置依赖分为两层：
+
+- **基础必选环境**：`DeepSeek Harness >= 0.2.0`、`Node.js >= 22`。插件零第三方 npm 运行时依赖，无需额外执行 `npm install`；仅满足基础环境即可完整使用 `x86_arch_calc`、`x86_syntax_diagnose`、`x86_chip_wizard`、内置技能与双语设置面板。
+- **真机汇编工具链（可选，供 `x86_asm_verify` 调用）**：如需实际汇编并输出十六进制机器码与反汇编结果，请按所用系统安装对应命令行工具（未安装时其余三项工具与静态语法检查仍可正常使用）：
+  - **Linux（Debian / Ubuntu）**：`sudo apt install nasm binutils`（原生支持 `bits16`、`elf32` 编译、`ld -m elf_i386` 链接及 `objdump` 反汇编）。
+  - **macOS**：`brew install nasm`（自带 `ndisasm` 即可完成 16 位实模式反汇编；如需反汇编 `elf32` 目标文件，可额外安装 LLVM 并将 `llvm-objdump` 加入 `PATH`）。
+  - **Windows（原生与 WSL 二选一，`preferredToolchain = "auto"` 自动识别）**：
+    - 本机原生方案：`winget install NASM.NASM`（并将 `ndisasm` 或 `objdump` / `llvm-objdump` 加入系统 `PATH`）；
+    - WSL 自动回退：若本机未安装原生 `nasm`，插件会自动调用 WSL（如 Ubuntu），只需在 WSL 内执行 `sudo apt install nasm binutils` 即可。
 
 ### 从 GitHub 安装（推荐）
 
