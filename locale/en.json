@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "x86 Microprocessor & Interface Tutor",
+    "description": "8086 address and flag calculation, MASM/NASM diagnosis, NASM byte verification, and control words for 8255A, 8253/8254, 8259A and 8251A. Requires DSH 0.2.0 or later and supports live tutoring and diagram settings."
+  }
+}

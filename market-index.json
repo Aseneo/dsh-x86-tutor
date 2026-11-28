@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Aseneo DSH Plugins",
+    "zh": "Aseneo DSH 插件源"
+  },
+  "description": {
+    "en": "DeepSeek Harness plugins published by Aseneo.",
+    "zh": "由 Aseneo 维护发布的 DeepSeek Harness 扩展插件源。"
+  },
+  "metadata": {
+    "categories": {
+      "developer-tools": {
+        "title": {
+          "en": "Developer & Education Tools",
+          "zh": "开发与教学工具"
+        }
+      }
+    },
+    "labels": {
+      "education": {
+        "title": {
+          "en": "Education",
+          "zh": "教学辅助"
+        }
+      }
+    },
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "dsh-x86-tutor",
+      "title": {
+        "en": "x86 Microprocessor & Interface Tutor",
+        "zh": "x86 微机原理与接口技术智能助教"
+      },
+      "description": {
+        "en": "Deterministic x86/8086 addressing & ALU flag calculator, MASM/NASM static syntax diagnostics, cross-platform NASM/objdump verification sandbox, and 8255A/8253/8259A/8251A chip control-word wizard with a structured tutoring skill.",
+        "zh": "面向《微机原理与接口技术》的混合插件：提供 8086 实模式寻址与标志位推演、MASM/NASM 语法诊断、跨平台汇编反汇编沙箱、8255A/8253/8259A/8251A 控制字双向推导工具及配套导学技能。"
+      },
+      "author": "Aseneo",
+      "homepage": "https://github.com/Aseneo/dsh-x86-tutor",
+      "repository": {
+        "url": "https://github.com/Aseneo/dsh-x86-tutor"
+      },
+      "metadata": {
+        "category": "developer-tools",
+        "keywords": [
+          "dsh-plugin",
+          "deepseek-harness",
+          "x86",
+          "8086",
+          "assembly",
+          "masm",
+          "nasm",
+          "microprocessor"
+        ],
+        "labels": [
+          "education"
+        ],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1795869600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Aseneo/dsh-x86-tutor",
+            "commit": "HEAD"
+          },
+          "engines": {
+            "dsh": ">=0.2.0"
+          }
+        }
+      ]
+    }
+  ]
+}

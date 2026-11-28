@@ -1,0 +1,4 @@
+- insert:
+    - id: x86-tutor
+      name: dsh-x86-tutor
+      config: {}

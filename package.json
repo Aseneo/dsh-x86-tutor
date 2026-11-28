@@ -1,0 +1,62 @@
+{
+  "name": "dsh-x86-tutor",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "DeepSeek Harness plugin & bundled skill for x86/8086 architecture, MASM/NASM assembly diagnostics, cross-platform toolchain verification, and peripheral interface chip (8255A/8253/8259A/8251A) programming.",
+  "author": "Aseneo",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aseneo/dsh-x86-tutor.git"
+  },
+  "homepage": "https://github.com/Aseneo/dsh-x86-tutor#readme",
+  "bugs": {
+    "url": "https://github.com/Aseneo/dsh-x86-tutor/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "lib/**/*.js",
+    "skills/**/*.md",
+    "locale/*.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.0"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "x86",
+    "8086",
+    "assembly",
+    "masm",
+    "nasm",
+    "microprocessor",
+    "8255a",
+    "8253",
+    "8259a",
+    "8251a"
+  ],
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1"
+  }
+}
