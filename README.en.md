@@ -71,10 +71,10 @@ dsh plugin --profile web add github:Aseneo/dsh-x86-tutor
 dsh web
 ```
 
-To pin the `v0.1.0` release commit SHA:
+To pin the `v0.1.1` release commit SHA:
 
 ```bash
-dsh plugin --profile web add github:Aseneo/dsh-x86-tutor#e6f94184f03f1306ce1bee36dea5fc61ab26f7f6
+dsh plugin --profile web add github:Aseneo/dsh-x86-tutor#0720c032f56bbf73c0c5083bd8aff58038fd9f56
 ```
 
 ### Subscribe via Marketplace Index

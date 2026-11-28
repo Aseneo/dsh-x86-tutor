@@ -62,6 +62,18 @@
       },
       "versions": [
         {
+          "version": "0.1.1",
+          "publishTimestamp": 1795881603,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Aseneo/dsh-x86-tutor",
+            "commit": "0720c032f56bbf73c0c5083bd8aff58038fd9f56"
+          },
+          "engines": {
+            "dsh": ">=0.2.0"
+          }
+        },
+        {
           "version": "0.1.0",
           "publishTimestamp": 1795869600,
           "source": {
